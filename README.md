@@ -1,116 +1,94 @@
-# 🛡️ Presentation-Ready Gmail Spam Classifier & Mailbox Cleaner
+<div align="center">
 
-An end-to-end, modular Python application that detects spam and phishing emails from Google Gmail in real time using a Scikit-Learn machine learning pipeline (TF-IDF Vectorizer + Logistic Regression), logs scan records into SQLite (`emails.db`), and provides an interactive Streamlit dashboard to review spam probabilities and move detected threats directly to Gmail Trash.
+# Smart Gmail Spam Cleaner
+
+**Real-time Gmail spam & phishing classifier and interactive mailbox cleaning dashboard.**  
+*Powered by Scikit-Learn (TF-IDF + Logistic Regression), SQLite3, Google OAuth 2.0 / IMAP, and Streamlit.*
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+[![Scikit-Learn](https://img.shields.io/badge/ML-Scikit--Learn-F7931E?style=flat&logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
+[![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?style=flat&logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![SQLite](https://img.shields.io/badge/Database-SQLite3-003B57?style=flat&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Security](https://img.shields.io/badge/Security-OWASP%20Audited-10B981?style=flat)](SECURITY_AUDIT_REPORT.md)
+
+</div>
 
 ---
 
-## 🏗️ Architecture & Project Structure
+## Overview & Key Features
 
-The project is structured into modular components where each file has a single, clear responsibility:
+**Smart Gmail Spam Cleaner** is an end-to-end Python machine learning application that connects to Gmail, scores incoming messages for spam/phishing probability in real time, persists deduplicated scan history in SQLite, and lets users inspect and move threats directly to Gmail Trash from a Neo-Brutalist Streamlit dashboard.
 
+- **TF-IDF + Logistic Regression Pipeline (`train_model.py`):** Cleans and vectorizes labeled email text from `spam_dataset.csv`, evaluates precision/recall/F1 metrics, and serializes the trained pipeline via `joblib` (`spam_model.joblib`).
+- **Real-Time Gmail Integration (`gmail_service.py`):** Supports Google OAuth 2.0 API and IMAP SSL inbox fetching, MIME text decoding, and one-click trashing of confirmed spam.
+- **Persistent SQLite Scan History (`database.py`):** Primary-key upsert deduplication (`emails.db`) tracking scan timestamps, spam probabilities, and cleanup status.
+- **Interactive Streamlit Dashboard (`app.py`):** Adjustable probability threshold, KPI summary cards, filterable tables (`table_helpers.py`), and OWASP Top 10 / XSS / IMAP injection hardening (documented in `SECURITY_AUDIT_REPORT.md`).
+
+---
+
+## Tech Stack & Architecture
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Machine Learning** | `scikit-learn` (`TfidfVectorizer` + `LogisticRegression`), `pandas`, `numpy`, `joblib` |
+| **Frontend Dashboard** | `streamlit` (`.streamlit/config.toml`), custom HTML/CSS Neo-Brutalist styling |
+| **Email Gateway** | `google-auth-oauthlib`, `google-api-python-client`, Python `imaplib` (SSL) |
+| **Persistence** | Native Python `sqlite3` (`emails.db`) |
+
+---
+
+## Project Structure
+
+```text
+smart-gmail-spam-cleaner/
+├── .streamlit/
+│   └── config.toml                     # Streamlit theme & server configuration
+├── app.py                              # Main Streamlit dashboard & classification UI
+├── train_model.py                      # Preprocessing, TF-IDF + LR training & export
+├── gmail_service.py                    # Gmail OAuth 2.0 / IMAP fetching & trash actions
+├── database.py                         # SQLite3 schema, upserts & scan history
+├── table_helpers.py                    # Dashboard table formatting helpers
+├── spam_dataset.csv                    # Labeled Spam vs. Ham training dataset
+├── requirements.txt                    # Python dependencies
+├── run_app.command                     # Double-click macOS Streamlit launcher
+├── SECURITY_AUDIT_REPORT.md            # OWASP Top 10 & SAST audit documentation
+└── generate_full_report.py             # Automated academic/project report generator
 ```
-.
-├── spam_dataset.csv     # Labeled training dataset (Spam vs. Legitimate/Ham)
-├── spam_model.joblib    # Serialized Scikit-Learn pipeline (TF-IDF + Logistic Regression)
-├── train_model.py       # Data cleaning, model training, evaluation metrics, and export
-├── database.py          # SQLite database schema, deduplication, scan history, and status updates
-├── gmail_service.py     # Google OAuth 2.0 flow, inbox fetching, text decoding, and trashing
-├── app.py               # Interactive Streamlit dashboard with KPI metrics and controls
-├── emails.db            # Persistent SQLite database (auto-generated upon execution)
-└── requirements.txt     # Python dependencies
-```
 
 ---
 
-## 📦 Tech Stack
+## Getting Started / Local Setup
 
-- **Data & Machine Learning:** `NumPy`, `Pandas`, `Scikit-Learn` (`TfidfVectorizer` + `LogisticRegression`), `Joblib`
-- **Database:** `SQLite3` (native Python `sqlite3`)
-- **Email API Integration:** `google-api-python-client`, `google-auth-oauthlib`, `google-auth` (`gmail.modify` scope)
-- **Frontend Dashboard:** `Streamlit`
+### Prerequisites
+- **Python 3.10+**
+- A Google Cloud OAuth 2.0 desktop `credentials.json` (or Gmail App Password for IMAP mode)
 
----
-
-## 🚀 Quickstart Guide
-
-### 1. Set Up Virtual Environment
+### Clone, Install & Train Model
 
 ```bash
-# Create virtual environment
+git clone https://github.com/bishalsarkar246800-spec/smart-gmail-spam-cleaner.git
+cd smart-gmail-spam-cleaner
+
 python3 -m venv venv
-
-# Activate virtual environment
-source venv/bin/activate    # On macOS / Linux
-# venv\Scripts\activate     # On Windows
-
-# Install dependencies
+source venv/bin/activate
 pip install -r requirements.txt
+
+# Train and export spam_model.joblib
+python3 train_model.py
 ```
 
-### 2. Train the Spam Classifier
-
-Train the model and generate `spam_model.joblib`:
-
-```bash
-python train_model.py
-```
-
-**Output Metrics:**
-- **Accuracy:** 92.00%
-- **Precision:** 85.71%
-- **Recall:** 100.00%
-- **F1-Score:** 92.31%
-
----
-
-### 3. Launch the Streamlit Dashboard
+### Run the Dashboard
 
 ```bash
 streamlit run app.py
+# Or on macOS, double-click run_app.command
 ```
 
-The application will open in your browser at `http://localhost:8501`.
+Open [http://localhost:8501](http://localhost:8501) in your browser.
 
 ---
 
-## 🔐 Google Gmail API Setup (Live Mode)
+## Author
 
-To connect directly to your live Gmail account:
-
-1. Visit the [Google Cloud Console](https://console.cloud.google.com/).
-2. Create a project (e.g., `Gmail-Spam-Detector`).
-3. Enable the **Gmail API** in **APIs & Services > Library**.
-4. Go to **APIs & Services > Credentials**:
-   - Click **Create Credentials** > **OAuth client ID**.
-   - Select **Desktop app**.
-   - Download the client secrets file and save it as `credentials.json` in the project root folder.
-5. In **OAuth consent screen**:
-   - Add your Google account as a **Test User**.
-6. When you run `app.py` in **Live Gmail API** mode for the first time, a browser window will prompt you to authorize with the `gmail.modify` scope. An authorized session token will be saved as `token.json` for future scans.
-
-> **Tip for Presentations:** If `credentials.json` is not present, you can switch to **Presentation Demo Mode** in the sidebar. This loads realistic synthetic inbox emails so you can demonstrate the complete ML inference, SQLite storage, threshold tuning, and mailbox cleanup workflow seamlessly without needing internet credentials on stage.
-
----
-
-## 📊 Live Presentation Walkthrough Guide
-
-When presenting this project to evaluators:
-
-1. **Model Pipeline (`train_model.py`):**
-   - Explain how text is sanitized using Pandas.
-   - Walk through the `TfidfVectorizer(ngram_range=(1, 2))` transformation which extracts unigrams and bigrams with sublinear term-frequency scaling.
-   - Explain how `LogisticRegression` outputs calibrated probabilities between 0.0 and 1.0 using the sigmoid function.
-   - Highlight the 100% spam recall, which ensures zero fraudulent emails slip past detection.
-
-2. **Persistent Storage (`database.py`):**
-   - Highlight SQLite conflict handling (`ON CONFLICT(message_id) DO UPDATE`), preventing redundant storage while updating scan timestamps.
-   - Show how status transitions from `INBOX` to `TRASHED` upon cleanup.
-
-3. **Gmail Integration (`gmail_service.py`):**
-   - Explain OAuth 2.0 flow using `InstalledAppFlow` and the principle of least privilege (`gmail.modify` allows reading and moving to Trash without granting permanent deletion).
-   - Walk through recursive MIME payload decoding for multipart emails.
-
-4. **Streamlit UI (`app.py`):**
-   - Demonstrate the **Spam Probability Threshold** slider: show how lowering the threshold catches borderline phishing attempts, while raising it prioritizes high-confidence threats.
-   - Demonstrate the **Live Model Sandbox** tab: type custom email text live to let the evaluators see the model classify text on the fly.
-   - Demonstrate moving spam to Trash and observing the instant update in SQLite history and KPI metrics.
+**Bishal Sarkar**  
+GitHub: [@bishalsarkar246800-spec](https://github.com/bishalsarkar246800-spec)
