@@ -481,7 +481,7 @@ def render_sidebar_controls():
         "Presentation Demo Mode (Simulation)",
     ]
 
-    default_mode_index = 0
+    default_mode_index = 2
     if os.path.exists("token.json"):
         default_mode_index = 1
     elif has_saved_account:
