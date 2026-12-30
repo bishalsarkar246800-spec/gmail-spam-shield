@@ -175,6 +175,10 @@ def inject_neo_brutalist_styling():
             box-shadow: 4px 4px 0px #1a1a1a !important;
         }
 
+        div[data-testid="InputInstructions"] {
+            display: none !important;
+        }
+
         div[data-testid="stMetric"],
         div[data-testid="metric-container"] {
             border: 2.5px solid #1a1a1a !important;
@@ -510,17 +514,37 @@ def render_sidebar_controls():
     )
 
     if selected_method == "App Password (16-Digit Code)":
-        default_email = st.session_state.get("connected_email", saved_config.get("email", ""))
+        raw_email = st.session_state.get("imap_email", saved_config.get("email", ""))
+        default_email = raw_email if "@" in str(raw_email) else ""
         default_pwd = st.session_state.get("app_password", saved_config.get("password", ""))
 
-        user_email = st.sidebar.text_input("Gmail Address", value=default_email, placeholder="yourname@gmail.com")
-        user_password = st.sidebar.text_input(
-            "16-Character App Password",
-            value=default_pwd,
-            type="password",
-            placeholder="abcd efgh ijkl mnop",
-            help="Generate an App Password at myaccount.google.com/apppasswords",
-        )
+        with st.sidebar.form("imap_login_form", border=False):
+            user_email = st.text_input(
+                "Gmail Address",
+                value=default_email,
+                placeholder="yourname@gmail.com",
+                autocomplete="email",
+            )
+            user_password = st.text_input(
+                "16-Character App Password",
+                value=default_pwd,
+                type="password",
+                placeholder="abcd efgh ijkl mnop",
+                autocomplete="current-password",
+                help="Generate an App Password at myaccount.google.com/apppasswords",
+            )
+            remember_credentials = False
+            if not is_running_on_cloud():
+                remember_credentials = st.checkbox(
+                    "💾 Remember credentials on this machine",
+                    value=True,
+                    help="Saves your password locally in .env so you do not have to retype it next time.",
+                )
+            connect_submitted = st.form_submit_button(
+                "🔗 Connect Gmail Account",
+                type="primary",
+                use_container_width=True,
+            )
 
         st.sidebar.markdown(
             """
@@ -546,28 +570,24 @@ def render_sidebar_controls():
                 """
             )
 
-        remember_credentials = st.sidebar.checkbox(
-            "💾 Remember credentials on this machine",
-            value=True,
-            help="Saves your password locally in .env so you do not have to retype it next time.",
-        )
-
-        if has_saved_account:
+        if has_saved_account and not is_running_on_cloud():
             st.sidebar.caption("✅ Saved account active on this device.")
             if st.sidebar.button("🗑️ Forget Saved Account", use_container_width=True):
                 clear_saved_account_config()
+                st.session_state.pop("imap_email", None)
                 st.session_state.pop("connected_email", None)
                 st.session_state.pop("app_password", None)
                 st.session_state["connection_type"] = "DEMO"
                 st.rerun()
 
-        if st.sidebar.button("🔗 Connect Gmail Account", type="primary", use_container_width=True):
+        if connect_submitted:
             if not user_email or not user_password:
                 st.sidebar.error("Please enter both Gmail address and 16-character App Password.")
             else:
                 with st.sidebar.spinner("Connecting to Gmail IMAP..."):
                     success, message = gmail_service.test_imap_connection(user_email, user_password)
                     if success:
+                        st.session_state["imap_email"] = user_email.strip()
                         st.session_state["connected_email"] = user_email.strip()
                         st.session_state["app_password"] = user_password.strip()
                         st.session_state["connection_type"] = "IMAP"
