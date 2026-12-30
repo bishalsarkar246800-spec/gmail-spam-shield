@@ -402,6 +402,8 @@ def save_account_config(email_address, app_password, config_path=".env"):
     Persists user Gmail credentials to a local configuration file with restricted owner-only permissions.
     Takes email address, app password, and file path, returning boolean success status.
     """
+    if os.environ.get("STREAMLIT_SERVER") == "cloud":
+        return True
     clean_email = email_address.strip().replace("\r", "").replace("\n", "")
     clean_password = app_password.strip().replace("\r", "").replace("\n", "")
     content = f"GMAIL_ADDRESS={clean_email}\nGMAIL_APP_PASSWORD={clean_password}\n"
@@ -1004,16 +1006,14 @@ def main():
     model_pipeline = load_spam_model()
 
     if not model_pipeline:
-        st.error("⚠️ Trained ML model pipeline (`spam_model.joblib`) not found.")
-        if st.button("🚀 Train Model Now (`train_model.py`)", type="primary"):
-            with st.spinner("Training model with TF-IDF Vectorizer + Logistic Regression..."):
-                import train_model
+        st.info("🔧 Training spam classifier model for the first time...")
+        with st.spinner("Training TF-IDF + Logistic Regression model..."):
+            import train_model
 
-                train_model.train_model()
-                st.cache_resource.clear()
-                st.success("Model trained and saved successfully!")
-                st.rerun()
-        return
+            train_model.train_model()
+            st.cache_resource.clear()
+        st.success("✅ Model trained successfully!")
+        st.rerun()
 
     statistics = database.fetch_email_statistics()
     render_summary_metrics(statistics)
