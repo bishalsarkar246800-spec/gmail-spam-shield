@@ -377,12 +377,27 @@ def render_header():
     )
 
 
+def is_running_on_cloud():
+    """
+    Detects whether the application is running inside a shared Streamlit Community Cloud container.
+    Takes no inputs and returns True on cloud hosting or False on a local workstation.
+    """
+    return (
+        os.path.exists("/mount/src")
+        or os.environ.get("HOME") == "/home/adminuser"
+        or os.environ.get("STREAMLIT_SHARING_MODE") == "streamlit"
+    )
+
+
 def load_saved_account_config(config_path=".env"):
     """
     Reads saved email address and app password credentials from a local configuration file.
     Takes the configuration file path string and returns a dictionary with email and password strings.
     """
     credentials = {"email": "", "password": ""}
+    if is_running_on_cloud():
+        clear_saved_account_config(config_path)
+        return credentials
     if not os.path.exists(config_path):
         return credentials
 
@@ -402,8 +417,8 @@ def save_account_config(email_address, app_password, config_path=".env"):
     Persists user Gmail credentials to a local configuration file with restricted owner-only permissions.
     Takes email address, app password, and file path, returning boolean success status.
     """
-    if os.environ.get("STREAMLIT_SERVER") == "cloud":
-        return True
+    if is_running_on_cloud():
+        return False
     clean_email = email_address.strip().replace("\r", "").replace("\n", "")
     clean_password = app_password.strip().replace("\r", "").replace("\n", "")
     content = f"GMAIL_ADDRESS={clean_email}\nGMAIL_APP_PASSWORD={clean_password}\n"
@@ -672,7 +687,7 @@ def render_summary_metrics(statistics):
 
 def execute_move_to_trash(target_ids, connection_type):
     """
-    Dispatches trash request to appropriate backend (IMAP, Gmail API, or Demo) and updates database.
+    Dispatches trash request to appropriate backend (IMAP, Gmail API, or Demo), updates SQLite, and refreshes session state.
     Takes list of target message IDs and string connection type, returning count of trashed messages.
     """
     if not target_ids:
@@ -687,6 +702,16 @@ def execute_move_to_trash(target_ids, connection_type):
         gmail_service.move_emails_to_trash_batch(gmail_client, target_ids)
 
     database.update_emails_status_batch(target_ids, new_status="TRASHED")
+
+    trashed_set = set(target_ids)
+    if "latest_scan" in st.session_state:
+        st.session_state["latest_scan"] = [
+            {**item, "status": "TRASHED"} if item.get("message_id") in trashed_set else item
+            for item in st.session_state["latest_scan"]
+        ]
+    for msg_id in trashed_set:
+        st.session_state.pop(f"select_{msg_id}", None)
+
     return len(target_ids)
 
 
@@ -695,6 +720,14 @@ def render_spam_action_panel(spam_emails, connection_type):
     Renders detected spam inspection panel with individual selection checkboxes and move-to-trash buttons.
     Takes list of spam email dictionaries and string connection type, writing interactive components to page.
     """
+    feedback = st.session_state.pop("trash_feedback", None)
+    if feedback:
+        feedback_kind, feedback_text = feedback
+        if feedback_kind == "info":
+            st.info(feedback_text)
+        else:
+            st.success(feedback_text)
+
     active_spam = [item for item in spam_emails if item.get("status") != "TRASHED"]
 
     if not active_spam:
@@ -769,14 +802,16 @@ def render_spam_action_panel(spam_emails, connection_type):
             try:
                 count = execute_move_to_trash(target_ids_to_trash, connection_type)
                 if connection_type == "DEMO":
-                    st.info(
-                        f"ℹ️ [DEMO SIMULATION] Marked {count} synthetic test emails as TRASHED in SQLite. "
-                        "Connect your real Gmail in the sidebar to delete real emails from mail.google.com."
+                    st.session_state["trash_feedback"] = (
+                        "info",
+                        f"ℹ️ [DEMO SIMULATION] Marked {count} synthetic test email(s) as TRASHED in SQLite. "
+                        "Connect your real Gmail in the sidebar to delete real emails from mail.google.com.",
                     )
                 else:
-                    st.success(
+                    st.session_state["trash_feedback"] = (
+                        "success",
                         f"✅ Successfully moved {count} email(s) directly into your REAL Gmail Trash! "
-                        "Open mail.google.com -> Trash to see them."
+                        "Open mail.google.com -> Trash to see them.",
                     )
                 st.rerun()
             except Exception as error:
@@ -1079,7 +1114,10 @@ def main():
 
     st.markdown("<div style='height: 24px; width: 100%; display: block;'>&nbsp;</div>", unsafe_allow_html=True)
     latest_emails = st.session_state.get("latest_scan", [])
-    detected_spam_emails = [email for email in latest_emails if email.get("is_spam") == 1]
+    detected_spam_emails = [
+        email for email in latest_emails
+        if email.get("is_spam") == 1 and email.get("status") != "TRASHED"
+    ]
 
     tab1, tab2, tab3, tab4 = st.tabs(
         [
