@@ -486,37 +486,21 @@ def render_sidebar_controls():
         unsafe_allow_html=True,
     )
 
-    saved_config = load_saved_account_config()
-    has_saved_account = bool(saved_config["email"] and saved_config["password"])
-
-    if has_saved_account and "connected_email" not in st.session_state:
-        st.session_state["connected_email"] = saved_config["email"]
-        st.session_state["app_password"] = saved_config["password"]
-        st.session_state["connection_type"] = "IMAP"
-
     connection_methods = [
         "App Password (16-Digit Code)",
         "1-Click Google Sign-In (No Passwords)",
-        "Presentation Demo Mode (Simulation)",
     ]
-
-    default_mode_index = 2
-    if os.path.exists("token.json"):
-        default_mode_index = 1
-    elif has_saved_account:
-        default_mode_index = 0
 
     selected_method = st.sidebar.radio(
         "Connection Type:",
         options=connection_methods,
-        index=default_mode_index,
+        index=0,
         help="Select App Password for instant connection, or Google Sign-In for OAuth.",
     )
 
     if selected_method == "App Password (16-Digit Code)":
-        raw_email = st.session_state.get("imap_email", saved_config.get("email", ""))
-        default_email = raw_email if "@" in str(raw_email) else ""
-        default_pwd = st.session_state.get("app_password", saved_config.get("password", ""))
+        default_email = st.session_state.get("imap_email", "")
+        default_pwd = st.session_state.get("app_password", "")
 
         with st.sidebar.form("imap_login_form", border=False):
             user_email = st.text_input(
@@ -533,13 +517,6 @@ def render_sidebar_controls():
                 autocomplete="current-password",
                 help="Generate an App Password at myaccount.google.com/apppasswords",
             )
-            remember_credentials = False
-            if not is_running_on_cloud():
-                remember_credentials = st.checkbox(
-                    "💾 Remember credentials on this machine",
-                    value=True,
-                    help="Saves your password locally in .env so you do not have to retype it next time.",
-                )
             connect_submitted = st.form_submit_button(
                 "🔗 Connect Gmail Account",
                 type="primary",
@@ -570,14 +547,14 @@ def render_sidebar_controls():
                 """
             )
 
-        if has_saved_account and not is_running_on_cloud():
-            st.sidebar.caption("✅ Saved account active on this device.")
-            if st.sidebar.button("🗑️ Forget Saved Account", use_container_width=True):
-                clear_saved_account_config()
+        if st.session_state.get("connection_type") == "IMAP":
+            if st.sidebar.button("🔌 Disconnect Gmail", use_container_width=True):
                 st.session_state.pop("imap_email", None)
                 st.session_state.pop("connected_email", None)
                 st.session_state.pop("app_password", None)
-                st.session_state["connection_type"] = "DEMO"
+                st.session_state.pop("latest_scan", None)
+                st.session_state.pop("session_scanned_ids", None)
+                st.session_state["connection_type"] = "NONE"
                 st.rerun()
 
         if connect_submitted:
@@ -591,8 +568,6 @@ def render_sidebar_controls():
                         st.session_state["connected_email"] = user_email.strip()
                         st.session_state["app_password"] = user_password.strip()
                         st.session_state["connection_type"] = "IMAP"
-                        if remember_credentials:
-                            save_account_config(user_email, user_password)
                         st.sidebar.success(f"Connected to {user_email.strip()}!")
                         st.rerun()
                     else:
@@ -612,9 +587,8 @@ def render_sidebar_controls():
                             unsafe_allow_html=True,
                         )
 
-    elif selected_method == "1-Click Google Sign-In (No Passwords)":
+    else:
         credentials_exist = os.path.exists("credentials.json")
-        token_exist = os.path.exists("token.json")
 
         if not credentials_exist:
             st.sidebar.info("Set up Google OAuth once:")
@@ -633,16 +607,16 @@ def render_sidebar_controls():
                         st.rerun()
 
         if credentials_exist:
-            if token_exist:
+            if st.session_state.get("connection_type") == "OAUTH":
                 st.sidebar.success("Google OAuth: Active & Connected")
-                st.session_state["connection_type"] = "OAUTH"
-                if "connected_email" not in st.session_state:
-                    st.session_state["connected_email"] = "Authorized Google User"
-
-                if st.sidebar.button("🔄 Switch Account", use_container_width=True):
+                if st.sidebar.button("🔄 Disconnect / Switch Account", use_container_width=True):
                     if os.path.exists("token.json"):
                         os.remove("token.json")
+                    st.session_state.pop("gmail_client", None)
                     st.session_state.pop("connected_email", None)
+                    st.session_state.pop("latest_scan", None)
+                    st.session_state.pop("session_scanned_ids", None)
+                    st.session_state["connection_type"] = "NONE"
                     st.rerun()
             else:
                 user_hint = st.sidebar.text_input("Your Gmail Address (Optional)", placeholder="yourname@gmail.com")
@@ -657,11 +631,6 @@ def render_sidebar_controls():
                             st.rerun()
                         except Exception as error:
                             st.sidebar.error(f"Sign-in failed: {error}")
-
-    else:
-        st.session_state["connection_type"] = "DEMO"
-        st.session_state["connected_email"] = "Demo Simulation (10 Synthetic Emails)"
-        st.sidebar.warning("⚠️ Simulation mode active. Real Gmail is NOT connected.")
 
     st.sidebar.markdown("<br>", unsafe_allow_html=True)
     st.sidebar.markdown(
@@ -678,10 +647,27 @@ def render_sidebar_controls():
 
     return {
         "selected_method": selected_method,
-        "connected_email": st.session_state.get("connected_email", "Demo Simulation (10 Synthetic Emails)"),
-        "connection_type": st.session_state.get("connection_type", "DEMO"),
+        "connected_email": st.session_state.get("connected_email", ""),
+        "connection_type": st.session_state.get("connection_type", "NONE"),
         "scan_limit": scan_limit,
         "spam_threshold": spam_threshold,
+    }
+
+
+def compute_session_statistics(scanned_emails):
+    """
+    Computes KPI summary totals strictly from the current active session scan results.
+    Takes a list of classified email dictionaries and returns a summary dictionary starting at zero.
+    """
+    total_scanned = len(scanned_emails)
+    total_spam = sum(1 for item in scanned_emails if item.get("is_spam") == 1)
+    total_ham = sum(1 for item in scanned_emails if item.get("is_spam") == 0)
+    total_trashed = sum(1 for item in scanned_emails if item.get("status") == "TRASHED")
+    return {
+        "total_scanned": total_scanned,
+        "total_spam": total_spam,
+        "total_ham": total_ham,
+        "total_trashed": total_trashed,
     }
 
 
@@ -903,11 +889,17 @@ def render_scan_results_tab(classified_emails):
 
 def render_history_tab():
     """
-    Renders the persistent SQLite scan history table with search filtering and CSV export capability.
+    Renders the SQLite scan history table for the current active session with CSV export capability.
     Takes no inputs, queries database directly, and writes an interactive table to the page.
     """
     st.subheader("📜 SQLite Scan History (emails.db)")
-    history_records = database.fetch_scan_history(limit=200)
+    session_ids = st.session_state.get("session_scanned_ids", set())
+    if not session_ids:
+        st.info("No scan history in this session yet. Connect your Gmail account and click '🚀 Scan Inbox Now' to populate SQLite records.")
+        return
+
+    all_records = database.fetch_scan_history(limit=200)
+    history_records = [row for row in all_records if row.get("message_id") in session_ids]
 
     if not history_records:
         st.info("No scan history found in SQLite database yet. Run a scan to populate records.")
@@ -1038,7 +1030,8 @@ def execute_scan(scan_limit, spam_threshold, connection_type, model_pipeline):
             return []
 
     else:
-        raw_emails = gmail_service.get_sample_demo_emails(count=scan_limit)
+        st.warning("Please connect your Gmail account in the sidebar first before scanning.")
+        return []
 
     if not raw_emails:
         st.warning("No emails retrieved from the mailbox.")
@@ -1046,6 +1039,9 @@ def execute_scan(scan_limit, spam_threshold, connection_type, model_pipeline):
 
     classified_emails = classify_emails(model_pipeline, raw_emails, threshold=spam_threshold)
     database.insert_scanned_emails_batch(classified_emails)
+    existing_ids = set(st.session_state.get("session_scanned_ids", set()))
+    new_ids = {item["message_id"] for item in classified_emails if item.get("message_id")}
+    st.session_state["session_scanned_ids"] = existing_ids | new_ids
     return classified_emails
 
 
@@ -1070,7 +1066,8 @@ def main():
         st.success("✅ Model trained successfully!")
         st.rerun()
 
-    statistics = database.fetch_email_statistics()
+    latest_emails = st.session_state.get("latest_scan", [])
+    statistics = compute_session_statistics(latest_emails)
     render_summary_metrics(statistics)
 
     st.markdown("<hr style='border: 1.5px solid #1a1a1a; margin: 24px 0;'>", unsafe_allow_html=True)
@@ -1080,14 +1077,14 @@ def main():
     action_bar_col1, action_bar_col2 = st.columns([2.2, 1.2])
 
     with action_bar_col1:
-        if controls["connection_type"] == "DEMO":
+        if controls["connection_type"] == "NONE":
             st.markdown(
                 """
                 <div style="background-color: #fef08a; border: 2.5px solid #1a1a1a; border-radius: 14px;
                             padding: 12px 18px; box-shadow: 3.5px 3.5px 0px #1a1a1a; display: flex; align-items: center; gap: 10px; margin-bottom: 18px;">
-                    <span style="font-size: 1.2rem;">⚠️</span>
+                    <span style="font-size: 1.2rem;">🔒</span>
                     <span style="color: #1a1a1a; font-weight: 800; font-size: 0.95rem;">
-                        Simulation mode active. Real Gmail is NOT connected.
+                        Gmail not connected. Enter your Gmail credentials in the sidebar to connect.
                     </span>
                 </div>
                 """,
@@ -1122,18 +1119,20 @@ def main():
 
     with action_bar_col2:
         if st.button("🚀 Scan Inbox Now", type="primary", use_container_width=True):
-            with st.spinner(f"Scanning inbox for {active_email}..."):
-                scanned_results = execute_scan(
-                    controls["scan_limit"],
-                    controls["spam_threshold"],
-                    controls["connection_type"],
-                    model_pipeline,
-                )
-                st.session_state["latest_scan"] = scanned_results
-                st.rerun()
+            if controls["connection_type"] == "NONE":
+                st.warning("Please connect your Gmail account in the sidebar first.")
+            else:
+                with st.spinner(f"Scanning inbox for {active_email}..."):
+                    scanned_results = execute_scan(
+                        controls["scan_limit"],
+                        controls["spam_threshold"],
+                        controls["connection_type"],
+                        model_pipeline,
+                    )
+                    st.session_state["latest_scan"] = scanned_results
+                    st.rerun()
 
     st.markdown("<div style='height: 24px; width: 100%; display: block;'>&nbsp;</div>", unsafe_allow_html=True)
-    latest_emails = st.session_state.get("latest_scan", [])
     detected_spam_emails = [
         email for email in latest_emails
         if email.get("is_spam") == 1 and email.get("status") != "TRASHED"
